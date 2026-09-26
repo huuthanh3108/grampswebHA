@@ -1,0 +1,47 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Cài đặt Gramps HA",
+        "description": "Kết nối tới máy chủ Gramps Web của bạn",
+        "data": {
+          "url": "Đường dẫn URL",
+          "username": "Tên đăng nhập (tùy chọn)",
+          "password": "Mật khẩu (tùy chọn)",
+          "language": "Ngôn ngữ hiển thị",
+          "num_birthdays": "Số người hiển thị ở nhóm Sinh nhật",
+          "num_deathdays": "Số người hiển thị ở nhóm Ngày giỗ (Âm lịch)",
+          "num_anniversaries": "Số người hiển thị ở nhóm Ngày cưới",
+          "show_deathdays": "Hiển thị Ngày giỗ / Ngày tưởng niệm",
+          "show_anniversaries": "Hiển thị Ngày kỷ niệm cưới",
+          "scan_interval": "Chu kỳ cập nhật (giờ)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Kết nối thất bại",
+      "invalid_url": "Đường dẫn URL không hợp lệ",
+      "unknown": "Đã xảy ra lỗi không xác định"
+    },
+    "abort": {
+      "already_configured": "Máy chủ Gramps Web này đã được cấu hình từ trước"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Tùy chỉnh Gramps HA",
+        "description": "Đổi ngôn ngữ, số lượng sensor và các nhóm hiển thị. Integration sẽ tự nạp lại sau khi lưu.",
+        "data": {
+          "language": "Ngôn ngữ hiển thị",
+          "num_birthdays": "Số người hiển thị ở nhóm Sinh nhật",
+          "num_deathdays": "Số người hiển thị ở nhóm Ngày giỗ (Âm lịch)",
+          "num_anniversaries": "Số người hiển thị ở nhóm Ngày cưới",
+          "show_deathdays": "Hiển thị Ngày giỗ / Ngày tưởng niệm",
+          "show_anniversaries": "Hiển thị Ngày kỷ niệm cưới",
+          "scan_interval": "Chu kỳ cập nhật (giờ)"
+        }
+      }
+    }
+  }
+}

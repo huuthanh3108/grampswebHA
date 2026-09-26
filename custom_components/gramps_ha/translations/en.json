@@ -8,9 +8,13 @@
           "url": "URL",
           "username": "Username (optional)",
           "password": "Password (optional)",
-          "num_birthdays": "Number of Birthdays (optional)",
+          "language": "Display Language",
+          "num_birthdays": "Number of people shown for Birthdays",
+          "num_deathdays": "Number of people shown for Death Anniversaries (Lunar)",
+          "num_anniversaries": "Number of people shown for Weddings",
           "show_deathdays": "Show Deathdays/Memorial Dates",
-          "show_anniversaries": "Show Anniversaries"
+          "show_anniversaries": "Show Anniversaries",
+          "scan_interval": "Scan Interval (hours)"
         }
       }
     },
@@ -21,6 +25,23 @@
     },
     "abort": {
       "already_configured": "This Gramps Web instance is already configured"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Customize Gramps HA",
+        "description": "Change language, number of sensors and visible groups. The integration reloads automatically after saving.",
+        "data": {
+          "language": "Display Language",
+          "num_birthdays": "Number of people shown for Birthdays",
+          "num_deathdays": "Number of people shown for Death Anniversaries (Lunar)",
+          "num_anniversaries": "Number of people shown for Weddings",
+          "show_deathdays": "Show Deathdays/Memorial Dates",
+          "show_anniversaries": "Show Anniversaries",
+          "scan_interval": "Scan Interval (hours)"
+        }
+      }
     }
   }
 }

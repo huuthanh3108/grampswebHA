@@ -1,4 +1,4 @@
-﻿{
+{
   "config": {
     "step": {
       "user": {
@@ -8,9 +8,13 @@
           "url": "URL",
           "username": "Korisničko ime (opcionalno)",
           "password": "Lozinka (opcionalno)",
-          "num_birthdays": "Broj rođendana (opcionalno)",
+          "num_birthdays": "Broj rođendana",
           "show_deathdays": "Prikaži datume smrti/komemoracije",
-          "show_anniversaries": "Prikaži godišnjice braka"
+          "show_anniversaries": "Prikaži godišnjice braka",
+          "language": "Jezik prikaza",
+          "num_deathdays": "Broj datuma smrti",
+          "num_anniversaries": "Broj godišnjica braka",
+          "scan_interval": "Interval ažuriranja (sati)"
         }
       }
     },
@@ -21,6 +25,26 @@
     },
     "abort": {
       "already_configured": "Ova Gramps Web instanca je već konfigurirana"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Prilagodi Gramps HA",
+        "description": "Promijeni jezik, broj senzora i vidljive grupe. Integracija se automatski ponovo učitava nakon čuvanja.",
+        "data": {
+          "url": "URL",
+          "username": "Korisničko ime (opcionalno)",
+          "password": "Lozinka (opcionalno)",
+          "num_birthdays": "Broj rođendana",
+          "show_deathdays": "Prikaži datume smrti/komemoracije",
+          "show_anniversaries": "Prikaži godišnjice braka",
+          "language": "Jezik prikaza",
+          "num_deathdays": "Broj datuma smrti",
+          "num_anniversaries": "Broj godišnjica braka",
+          "scan_interval": "Interval ažuriranja (sati)"
+        }
+      }
     }
   }
 }

@@ -1,4 +1,4 @@
-﻿{
+{
   "config": {
     "step": {
       "user": {
@@ -8,9 +8,13 @@
           "url": "URL",
           "username": "Nom d'utilisateur (optionnel)",
           "password": "Mot de passe (optionnel)",
-          "num_birthdays": "Nombre d'anniversaires (optionnel)",
+          "num_birthdays": "Nombre d'anniversaires",
           "show_deathdays": "Afficher les dates de décès/commémorations",
-          "show_anniversaries": "Afficher les anniversaires de mariage"
+          "show_anniversaries": "Afficher les anniversaires de mariage",
+          "language": "Langue d'affichage",
+          "num_deathdays": "Nombre de dates de décès",
+          "num_anniversaries": "Nombre d'anniversaires de mariage",
+          "scan_interval": "Intervalle de mise à jour (heures)"
         }
       }
     },
@@ -21,6 +25,26 @@
     },
     "abort": {
       "already_configured": "Cette instance Gramps Web est déjà configurée"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Personnaliser Gramps HA",
+        "description": "Modifiez la langue, le nombre de capteurs et les groupes visibles. L'intégration se recharge automatiquement après l'enregistrement.",
+        "data": {
+          "url": "URL",
+          "username": "Nom d'utilisateur (optionnel)",
+          "password": "Mot de passe (optionnel)",
+          "num_birthdays": "Nombre d'anniversaires",
+          "show_deathdays": "Afficher les dates de décès/commémorations",
+          "show_anniversaries": "Afficher les anniversaires de mariage",
+          "language": "Langue d'affichage",
+          "num_deathdays": "Nombre de dates de décès",
+          "num_anniversaries": "Nombre d'anniversaires de mariage",
+          "scan_interval": "Intervalle de mise à jour (heures)"
+        }
+      }
     }
   }
 }

@@ -6,6 +6,9 @@ import requests
 import hashlib
 import os
 
+from .lunar import next_lunar_occurrence, solar_to_lunar
+from .lunar_gio import LunarGioResolver
+
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -18,11 +21,14 @@ class GrampsWebAPI:
         username: str = None,
         password: str = None,
         hass_config_path: str = None,
+        language: str = "vi",
     ):
         """Initialize the API client."""
         self.url = url.rstrip("/")
         self.username = username
         self.password = password
+        #: Ngôn ngữ hiển thị — quyết định thứ tự họ/tên (vi: "Họ Tên", en: "Tên Họ")
+        self.language = (language or "vi").lower()
         self.token = None
         self._session = requests.Session()
         self.hass_config_path = hass_config_path
@@ -44,6 +50,9 @@ class GrampsWebAPI:
             "anniversaries_timestamp": None,
         }
         self._cache_ttl_seconds = 3600  # Cache for 1 hour
+
+        # Bộ phân giải ngày giỗ Âm lịch (dùng chung cache với các dữ liệu trên)
+        self._lunar_gio = LunarGioResolver(self)
 
     def _authenticate(self):
         """Authenticate with the Gramps Web API."""
@@ -575,18 +584,34 @@ class GrampsWebAPI:
             return None
 
     def _get_person_name(self, person: dict):
-        """Get person's display name."""
+        """Get person's display name, theo đúng thứ tự họ tên của ngôn ngữ.
+
+        Gramps lưu tên thành 2 phần: ``first_name`` (đệm + tên gọi) và
+        ``surname_list`` (họ). Tiếng Việt hiển thị Họ trước Tên
+        ("Nguyễn Hữu Thảo"), các ngôn ngữ phương Tây hiển thị ngược lại
+        ("Hữu Thảo Nguyễn").
+        """
         try:
-            primary_name = person.get("primary_name", {})
-            first_name = primary_name.get("first_name", "")
+            primary_name = person.get("primary_name", {}) or {}
+            first_name = (primary_name.get("first_name") or "").strip()
 
             # Get surname from surname_list
-            surname_list = primary_name.get("surname_list", [])
+            surname_list = primary_name.get("surname_list") or []
             surname = ""
+            prefix = ""
             if surname_list:
-                surname = surname_list[0].get("surname", "")
+                surname = (surname_list[0].get("surname") or "").strip()
+                prefix = (surname_list[0].get("prefix") or "").strip()
 
-            full_name = f"{first_name} {surname}".strip()
+            suffix = (primary_name.get("suffix") or "").strip()
+
+            if self.language.startswith("vi"):
+                # Họ (+ tiền tố) trước, rồi đệm + tên, cuối cùng là hậu tố
+                parts = [prefix, surname, first_name, suffix]
+            else:
+                parts = [prefix, first_name, surname, suffix]
+
+            full_name = " ".join(p for p in parts if p).strip()
             return full_name if full_name else "Unknown"
         except Exception:
             return "Unknown"
@@ -946,6 +971,18 @@ class GrampsWebAPI:
             return []
 
     def _has_death_date(self, person: dict) -> bool:
+        """Có dữ liệu để tính ngày giỗ: ngày mất dương lịch HOẶC ngày giỗ âm lịch."""
+        if self._has_solar_death_date(person):
+            return True
+        # Không có ngày mất dương lịch: vẫn nhận nếu Gramps ghi sẵn ngày giỗ âm lịch
+        try:
+            if self._lunar_gio.find_explicit(person):
+                return True
+        except Exception as err:
+            _LOGGER.debug("Lỗi khi dò ngày giỗ âm lịch: %s", err)
+        return False
+
+    def _has_solar_death_date(self, person: dict) -> bool:
         """Check if person has a death date."""
         try:
             person_name = self._get_person_name(person)
@@ -1210,85 +1247,92 @@ class GrampsWebAPI:
         except Exception:
             return None
 
+    def _get_death_event_and_date(self, person: dict):
+        """Lấy (event, ngày mất dương lịch) nếu có sự kiện Death hợp lệ."""
+        death_ref_index = person.get("death_ref_index", -1)
+        if death_ref_index < 0:
+            return None, None
+
+        event_ref_list = person.get("event_ref_list", [])
+        if death_ref_index >= len(event_ref_list):
+            return None, None
+
+        death_ref = event_ref_list[death_ref_index]
+        handle = (
+            death_ref.get("ref") or death_ref.get("handle") or death_ref.get("hlink")
+        )
+        event = self._get_event(handle)
+        if not event:
+            return None, None
+
+        event_type = event.get("type", {})
+        type_string = (
+            event_type.get("string", "")
+            if isinstance(event_type, dict)
+            else str(event_type)
+        )
+        if "death" not in type_string.lower():
+            return None, None
+
+        dateval = event.get("date", {})
+        if isinstance(dateval, dict):
+            raw_dateval = (
+                dateval.get("dateval") or dateval.get("val") or dateval.get("start")
+            )
+        else:
+            raw_dateval = dateval
+
+        return event, self._parse_dateval(raw_dateval)
+
     def _calculate_next_deathday(self, person: dict) -> dict | None:
-        """Calculate next deathday for a person."""
+        """Tính ngày giỗ kế tiếp, ưu tiên Âm lịch.
+
+        Thứ tự:
+          1. Sự kiện "Ngày giỗ (Âm lịch)" hoặc ghi chú có sẵn → dùng trực tiếp.
+          2. Chỉ có ngày mất dương lịch → đổi sang âm lịch rồi trừ 1 ngày.
+        """
         try:
-            death_ref_index = person.get("death_ref_index", -1)
-            if death_ref_index < 0:
+            _event, death_date = self._get_death_event_and_date(person)
+
+            resolved = self._lunar_gio.resolve(person, death_date)
+            if not resolved:
                 return None
 
-            event_ref_list = person.get("event_ref_list", [])
-            if death_ref_index >= len(event_ref_list):
-                return None
-
-            death_ref = event_ref_list[death_ref_index]
-            handle = (
-                death_ref.get("ref")
-                or death_ref.get("handle")
-                or death_ref.get("hlink")
-            )
-
-            event = self._get_event(handle)
-            if not event:
-                return None
-
-            # Verify this is actually a Death event
-            event_type = event.get("type", {})
-            type_string = (
-                event_type.get("string", "")
-                if isinstance(event_type, dict)
-                else str(event_type)
-            )
-            if "death" not in type_string.lower():
-                name = self._get_person_name(person)
-                _LOGGER.debug(
-                    "Person %s: death_ref_index points to non-Death event type: %s",
-                    name,
-                    type_string,
-                )
-                return None
-
-            dateval = event.get("date", {})
-            raw_dateval = None
-            if isinstance(dateval, dict):
-                raw_dateval = (
-                    dateval.get("dateval") or dateval.get("val") or dateval.get("start")
-                )
-            else:
-                raw_dateval = dateval
-
-            death_date = self._parse_dateval(raw_dateval)
-
-            if not death_date:
-                return None
+            gio_day, gio_month, source, lunar_death_str = resolved
 
             today = date.today()
-            next_deathday = death_date.replace(year=today.year)
-
-            if next_deathday < today:
-                next_deathday = next_deathday.replace(year=today.year + 1)
-
-            days_until = (next_deathday - today).days
+            next_deathday = next_lunar_occurrence(gio_day, gio_month, today)
+            if next_deathday is None:
+                _LOGGER.debug(
+                    "Không tính được ngày giỗ %02d/%02d cho %s",
+                    gio_day,
+                    gio_month,
+                    self._get_person_name(person),
+                )
+                return None
 
             name = self._get_person_name(person)
-            years_ago = today.year - death_date.year
-            person_handle = person.get("handle")
-            
-            # Get image URL if person data is provided
-            image_url = self._get_person_image_url(person)
-
             result = {
                 "person_name": name,
-                "death_date": death_date.isoformat(),
                 "next_deathday": next_deathday.isoformat(),
-                "years_ago": years_ago,
-                "days_until": days_until,
-                "person_handle": person_handle,
+                "days_until": (next_deathday - today).days,
+                "person_handle": person.get("handle"),
+                "lunar_gio": f"{gio_day:02d}/{gio_month:02d} ÂL",
+                "lunar_source": source,
             }
-            
+
+            # Chỉ có khi biết ngày mất dương lịch
+            if death_date:
+                result["death_date"] = death_date.isoformat()
+                result["years_ago"] = today.year - death_date.year
+
+            if lunar_death_str:
+                result["lunar_death_date"] = f"{lunar_death_str} ÂL"
+
+            image_url = self._get_person_image_url(person)
             if image_url:
                 result["image_url"] = image_url
-            
+
             return result
 
         except Exception as err:

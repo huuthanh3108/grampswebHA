@@ -8,9 +8,13 @@
           "url": "URL",
           "username": "Benutzername (optional)",
           "password": "Passwort (optional)",
-          "num_birthdays": "Anzahl Geburtstage (optional)",
+          "num_birthdays": "Anzahl Geburtstage",
           "show_deathdays": "Todestage/Gedenktage anzeigen",
-          "show_anniversaries": "Hochzeitstage anzeigen"
+          "show_anniversaries": "Hochzeitstage anzeigen",
+          "language": "Anzeigesprache",
+          "num_deathdays": "Anzahl Gedenktage (Todestage)",
+          "num_anniversaries": "Anzahl Hochzeitstage",
+          "scan_interval": "Aktualisierungsintervall (Stunden)"
         }
       }
     },
@@ -21,6 +25,26 @@
     },
     "abort": {
       "already_configured": "Diese Gramps Web Instanz ist bereits konfiguriert"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Gramps HA anpassen",
+        "description": "Sprache, Anzahl der Sensoren und sichtbare Gruppen ändern. Die Integration wird nach dem Speichern automatisch neu geladen.",
+        "data": {
+          "url": "URL",
+          "username": "Benutzername (optional)",
+          "password": "Passwort (optional)",
+          "num_birthdays": "Anzahl Geburtstage",
+          "show_deathdays": "Todestage/Gedenktage anzeigen",
+          "show_anniversaries": "Hochzeitstage anzeigen",
+          "language": "Anzeigesprache",
+          "num_deathdays": "Anzahl Gedenktage (Todestage)",
+          "num_anniversaries": "Anzahl Hochzeitstage",
+          "scan_interval": "Aktualisierungsintervall (Stunden)"
+        }
+      }
     }
   }
 }

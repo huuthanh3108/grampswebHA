@@ -19,15 +19,32 @@ from .const import (
     ATTR_AGE,
     ATTR_DAYS_UNTIL,
     CONF_URL,
+    CONF_LANGUAGE,
     CONF_NUM_BIRTHDAYS,
     DEFAULT_NUM_BIRTHDAYS,
+    CONF_NUM_DEATHDAYS,
+    DEFAULT_NUM_DEATHDAYS,
+    CONF_NUM_ANNIVERSARIES,
+    DEFAULT_NUM_ANNIVERSARIES,
     CONF_SHOW_DEATHDAYS,
     CONF_SHOW_ANNIVERSARIES,
     DEFAULT_SHOW_DEATHDAYS,
     DEFAULT_SHOW_ANNIVERSARIES,
+    MAX_SENSOR_COUNT,
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _t(lang: str, vi: str, en: str) -> str:
+    """Chọn chuỗi hiển thị theo ngôn ngữ cấu hình ("vi" mặc định)."""
+    return vi if lang == "vi" else en
+
+
+def _conf(entry: ConfigEntry) -> dict:
+    """Cấu hình hiệu lực = data (lúc thêm) ghi đè bởi options (chỉnh sau)."""
+    return {**entry.data, **(entry.options or {})}
+
 
 
 async def async_setup_entry(
@@ -39,9 +56,32 @@ async def async_setup_entry(
     coordinator = hass.data[DOMAIN][entry.entry_id]
     
     # Get configuration
-    num_birthdays = entry.data.get(CONF_NUM_BIRTHDAYS, DEFAULT_NUM_BIRTHDAYS)
-    show_deathdays = entry.data.get(CONF_SHOW_DEATHDAYS, DEFAULT_SHOW_DEATHDAYS)
-    show_anniversaries = entry.data.get(CONF_SHOW_ANNIVERSARIES, DEFAULT_SHOW_ANNIVERSARIES)
+    conf = _conf(entry)
+    num_birthdays = conf.get(CONF_NUM_BIRTHDAYS, DEFAULT_NUM_BIRTHDAYS)
+    # Ngày giỗ / ngày cưới có số lượng riêng. Nếu người dùng CHƯA cấu hình,
+    # tự động tạo đủ sensor cho toàn bộ dữ liệu đang có (tối thiểu bằng
+    # num_birthdays) để không bỏ sót ngày giỗ nào.
+    deathday_data = hass.data.get(f"{DOMAIN}_deathdays", {}).get(entry.entry_id) or []
+    anniversary_data = hass.data.get(f"{DOMAIN}_anniversaries", {}).get(entry.entry_id) or []
+
+    num_deathdays = conf.get(
+        CONF_NUM_DEATHDAYS, max(num_birthdays, min(len(deathday_data), MAX_SENSOR_COUNT))
+    )
+    num_anniversaries = conf.get(
+        CONF_NUM_ANNIVERSARIES,
+        max(num_birthdays, min(len(anniversary_data), MAX_SENSOR_COUNT)),
+    )
+    show_deathdays = conf.get(CONF_SHOW_DEATHDAYS, DEFAULT_SHOW_DEATHDAYS)
+    show_anniversaries = conf.get(CONF_SHOW_ANNIVERSARIES, DEFAULT_SHOW_ANNIVERSARIES)
+
+    _LOGGER.info(
+        "Tạo sensor: %s sinh nhật, %s ngày giỗ (dữ liệu: %s), %s ngày cưới (dữ liệu: %s)",
+        num_birthdays,
+        num_deathdays,
+        len(deathday_data),
+        num_anniversaries,
+        len(anniversary_data),
+    )
 
     sensors: list[SensorEntity] = []
     
@@ -58,7 +98,7 @@ async def async_setup_entry(
 
     # Deathday sensors (if enabled) - create as many as configured
     if show_deathdays:
-        for i in range(num_birthdays):
+        for i in range(num_deathdays):
             sensors.append(GrampsWebNextDeathdayNameSensor(coordinator, entry, i))
             sensors.append(GrampsWebNextDeathdayDateSensor(coordinator, entry, i))
             sensors.append(GrampsWebNextDeathdayUpcomingDateSensor(coordinator, entry, i))
@@ -69,7 +109,7 @@ async def async_setup_entry(
 
     # Anniversary sensors (if enabled) - create as many as configured
     if show_anniversaries:
-        for i in range(num_birthdays):
+        for i in range(num_anniversaries):
             sensors.append(GrampsWebNextAnniversaryNameSensor(coordinator, entry, i))
             sensors.append(GrampsWebNextAnniversaryYearsTogetherSensor(coordinator, entry, i))
             sensors.append(GrampsWebNextAnniversaryDateSensor(coordinator, entry, i))
@@ -81,6 +121,7 @@ async def async_setup_entry(
 
     sensors.append(GrampsWebAllBirthdaysSensor(coordinator, entry))
 
+    _LOGGER.debug("Tổng số sensor sẽ tạo: %s", len(sensors))
     async_add_entities(sensors)
 
 
@@ -91,6 +132,7 @@ class GrampsWebNextBirthdayBase(CoordinatorEntity, SensorEntity):
         super().__init__(coordinator)
         self._index = index
         self._entry = entry
+        self._lang = _conf(entry).get(CONF_LANGUAGE, "vi")
 
     def _get_birthday(self) -> dict | None:
         if not self.coordinator.data:
@@ -104,7 +146,7 @@ class GrampsWebNextBirthdayBase(CoordinatorEntity, SensorEntity):
         config_url = self._entry.data.get(CONF_URL)
         return DeviceInfo(
             identifiers={(DOMAIN, f"{self._entry.entry_id}_birthdays")},
-            name="Geburtstage" if self._entry.data.get("language") == "de" else "Birthdays",
+            name=_t(self._lang, "Gramps Web - Sinh nhật", "Gramps Web - Birthdays"),
             manufacturer="Gramps Web",
             model="Birthdays",
             entry_type=DeviceEntryType.SERVICE,
@@ -132,14 +174,14 @@ class GrampsWebNextBirthdayNameSensor(GrampsWebNextBirthdayBase):
 
     def __init__(self, coordinator, entry: ConfigEntry, index: int) -> None:
         super().__init__(coordinator, entry, index)
-        self._attr_name = f"Next Birthday {index + 1} Name"
+        self._attr_name = f"{index + 1} - " + _t(self._lang, "Tên", "Name")
         self._attr_unique_id = f"{entry.entry_id}_birthday_{index}_name"
 
     @property
     def native_value(self):
         birthday = self._get_birthday()
         if not birthday:
-            return "Keine Daten"
+            return _t(self._lang, "Không có dữ liệu", "No Data")
         return birthday.get("person_name")
 
     @property
@@ -152,7 +194,7 @@ class GrampsWebNextBirthdayAgeSensor(GrampsWebNextBirthdayBase):
 
     def __init__(self, coordinator, entry: ConfigEntry, index: int) -> None:
         super().__init__(coordinator, entry, index)
-        self._attr_name = f"Next Birthday {index + 1} Age"
+        self._attr_name = f"{index + 1} - " + _t(self._lang, "Tuổi", "Age")
         self._attr_unique_id = f"{entry.entry_id}_birthday_{index}_age"
 
     @property
@@ -174,7 +216,7 @@ class GrampsWebNextBirthdayDateSensor(GrampsWebNextBirthdayBase):
 
     def __init__(self, coordinator, entry: ConfigEntry, index: int) -> None:
         super().__init__(coordinator, entry, index)
-        self._attr_name = f"Next Birthday {index + 1} Date"
+        self._attr_name = f"{index + 1} - " + _t(self._lang, "Ngày sinh", "Date")
         self._attr_unique_id = f"{entry.entry_id}_birthday_{index}_date"
 
     @property
@@ -205,7 +247,7 @@ class GrampsWebNextBirthdayUpcomingDateSensor(GrampsWebNextBirthdayBase):
 
     def __init__(self, coordinator, entry: ConfigEntry, index: int) -> None:
         super().__init__(coordinator, entry, index)
-        self._attr_name = f"Next Birthday {index + 1} Upcoming Date"
+        self._attr_name = f"{index + 1} - " + _t(self._lang, "Ngày tới", "Upcoming Date")
         self._attr_unique_id = f"{entry.entry_id}_birthday_{index}_upcoming_date"
 
     @property
@@ -234,7 +276,7 @@ class GrampsWebNextBirthdayDaysUntilSensor(GrampsWebNextBirthdayBase):
 
     def __init__(self, coordinator, entry: ConfigEntry, index: int) -> None:
         super().__init__(coordinator, entry, index)
-        self._attr_name = f"Next Birthday {index + 1} Days Until"
+        self._attr_name = f"{index + 1} - " + _t(self._lang, "Số ngày còn lại", "Days Until")
         self._attr_unique_id = f"{entry.entry_id}_birthday_{index}_days_until"
         self._attr_native_unit_of_measurement = "days"
         self._attr_native_value = 999
@@ -273,7 +315,7 @@ class GrampsWebNextBirthdayImageSensor(GrampsWebNextBirthdayBase):
 
     def __init__(self, coordinator, entry: ConfigEntry, index: int) -> None:
         super().__init__(coordinator, entry, index)
-        self._attr_name = f"Next Birthday {index + 1} Image"
+        self._attr_name = f"{index + 1} - " + _t(self._lang, "Ảnh", "Image")
         self._attr_unique_id = f"{entry.entry_id}_birthday_{index}_image"
 
     @property
@@ -303,7 +345,7 @@ class GrampsWebNextBirthdayLinkSensor(GrampsWebNextBirthdayBase):
 
     def __init__(self, coordinator, entry: ConfigEntry, index: int) -> None:
         super().__init__(coordinator, entry, index)
-        self._attr_name = f"Next Birthday {index + 1} Link"
+        self._attr_name = f"{index + 1} - " + _t(self._lang, "Liên kết", "Link")
         self._attr_unique_id = f"{entry.entry_id}_birthday_{index}_link"
         self._entry = entry
 
@@ -329,7 +371,8 @@ class GrampsWebAllBirthdaysSensor(CoordinatorEntity, SensorEntity):
     def __init__(self, coordinator, entry: ConfigEntry) -> None:
         """Initialize the sensor."""
         super().__init__(coordinator)
-        self._attr_name = "All Upcoming Birthdays"
+        self._lang = _conf(entry).get(CONF_LANGUAGE, "vi")
+        self._attr_name = "Tất cả sinh nhật sắp tới" if self._lang == "vi" else "All Upcoming Birthdays"
         self._attr_unique_id = f"{entry.entry_id}_all_birthdays"
         self._entry = entry
 
@@ -377,13 +420,37 @@ class GrampsWebNextDeathdayBase(CoordinatorEntity, SensorEntity):
         super().__init__(coordinator)
         self._index = index
         self._entry = entry
+        self._lang = _conf(entry).get(CONF_LANGUAGE, "vi")
+
+    def _deathday_entry(self):
+        """Bản ghi ngày giỗ tương ứng với sensor này (nếu có)."""
+        deathdays = self.coordinator.hass.data.get(f"{DOMAIN}_deathdays", {})
+        deathday_list = deathdays.get(self._entry.entry_id, [])
+        if not deathday_list or self._index >= len(deathday_list):
+            return None
+        return deathday_list[self._index]
+
+    @property
+    def extra_state_attributes(self):
+        """Hiển thị thêm ngày giỗ Âm lịch và nguồn dữ liệu."""
+        item = self._deathday_entry()
+        if not item:
+            return None
+        attrs = {}
+        if item.get("lunar_gio"):
+            attrs["ngay_gio_am_lich"] = item["lunar_gio"]
+        if item.get("lunar_death_date"):
+            attrs["ngay_mat_am_lich"] = item["lunar_death_date"]
+        if item.get("lunar_source"):
+            attrs["nguon_ngay_gio"] = item["lunar_source"]
+        return attrs or None
 
     @property
     def device_info(self) -> DeviceInfo:
         config_url = self._entry.data.get(CONF_URL)
         return DeviceInfo(
             identifiers={(DOMAIN, f"{self._entry.entry_id}_deathdays")},
-            name="Gedenktage" if self._entry.data.get("language") == "de" else "Deathdays",
+            name=_t(self._lang, "Gramps Web - Ngày giỗ", "Gramps Web - Deathdays"),
             manufacturer="Gramps Web",
             model="Deathdays",
             entry_type=DeviceEntryType.SERVICE,
@@ -399,13 +466,14 @@ class GrampsWebNextAnniversaryBase(CoordinatorEntity, SensorEntity):
         super().__init__(coordinator)
         self._index = index
         self._entry = entry
+        self._lang = _conf(entry).get(CONF_LANGUAGE, "vi")
 
     @property
     def device_info(self) -> DeviceInfo:
         config_url = self._entry.data.get(CONF_URL)
         return DeviceInfo(
             identifiers={(DOMAIN, f"{self._entry.entry_id}_anniversaries")},
-            name="Hochzeitstage" if self._entry.data.get("language") == "de" else "Anniversaries",
+            name=_t(self._lang, "Gramps Web - Ngày cưới", "Gramps Web - Anniversaries"),
             manufacturer="Gramps Web",
             model="Anniversaries",
             entry_type=DeviceEntryType.SERVICE,
@@ -419,7 +487,7 @@ class GrampsWebNextDeathdayNameSensor(GrampsWebNextDeathdayBase):
 
     def __init__(self, coordinator, entry: ConfigEntry, index: int) -> None:
         super().__init__(coordinator, entry, index)
-        self._attr_name = f"Next Deathday {index + 1} Name"
+        self._attr_name = f"{index + 1} - " + _t(self._lang, "Tên", "Name")
         self._attr_unique_id = f"{entry.entry_id}_deathday_{index}_name"
 
     @property
@@ -445,7 +513,7 @@ class GrampsWebNextDeathdayDateSensor(GrampsWebNextDeathdayBase):
 
     def __init__(self, coordinator, entry: ConfigEntry, index: int) -> None:
         super().__init__(coordinator, entry, index)
-        self._attr_name = f"Next Deathday {index + 1} Date"
+        self._attr_name = f"{index + 1} - " + _t(self._lang, "Ngày mất", "Date")
         self._attr_unique_id = f"{entry.entry_id}_deathday_{index}_date"
 
     @property
@@ -478,7 +546,7 @@ class GrampsWebNextDeathdayUpcomingDateSensor(GrampsWebNextDeathdayBase):
 
     def __init__(self, coordinator, entry: ConfigEntry, index: int) -> None:
         super().__init__(coordinator, entry, index)
-        self._attr_name = f"Next Deathday {index + 1} Upcoming Date"
+        self._attr_name = f"{index + 1} - " + _t(self._lang, "Ngày giỗ tới", "Upcoming Date")
         self._attr_unique_id = f"{entry.entry_id}_deathday_{index}_upcoming_date"
 
     @property
@@ -509,7 +577,7 @@ class GrampsWebNextDeathdayYearsAgoSensor(GrampsWebNextDeathdayBase):
 
     def __init__(self, coordinator, entry: ConfigEntry, index: int) -> None:
         super().__init__(coordinator, entry, index)
-        self._attr_name = f"Next Deathday {index + 1} Years Ago"
+        self._attr_name = f"{index + 1} - " + _t(self._lang, "Số năm mất", "Years Ago")
         self._attr_unique_id = f"{entry.entry_id}_deathday_{index}_years_ago"
 
     @property
@@ -532,7 +600,7 @@ class GrampsWebNextDeathdayDaysUntilSensor(GrampsWebNextDeathdayBase):
 
     def __init__(self, coordinator, entry: ConfigEntry, index: int) -> None:
         super().__init__(coordinator, entry, index)
-        self._attr_name = f"Next Deathday {index + 1} Days Until"
+        self._attr_name = f"{index + 1} - " + _t(self._lang, "Số ngày còn lại", "Days Until")
         self._attr_unique_id = f"{entry.entry_id}_deathday_{index}_days_until"
         self._attr_native_unit_of_measurement = "days"
         self._attr_native_value = 999
@@ -564,7 +632,7 @@ class GrampsWebNextDeathdayImageSensor(GrampsWebNextDeathdayBase):
 
     def __init__(self, coordinator, entry: ConfigEntry, index: int) -> None:
         super().__init__(coordinator, entry, index)
-        self._attr_name = f"Next Deathday {index + 1} Image"
+        self._attr_name = f"{index + 1} - " + _t(self._lang, "Ảnh", "Image")
         self._attr_unique_id = f"{entry.entry_id}_deathday_{index}_image"
 
     @property
@@ -600,7 +668,7 @@ class GrampsWebNextDeathdayLinkSensor(GrampsWebNextDeathdayBase):
 
     def __init__(self, coordinator, entry: ConfigEntry, index: int) -> None:
         super().__init__(coordinator, entry, index)
-        self._attr_name = f"Next Deathday {index + 1} Link"
+        self._attr_name = f"{index + 1} - " + _t(self._lang, "Liên kết", "Link")
         self._attr_unique_id = f"{entry.entry_id}_deathday_{index}_link"
 
     @property
@@ -627,7 +695,7 @@ class GrampsWebNextAnniversaryNameSensor(GrampsWebNextAnniversaryBase):
 
     def __init__(self, coordinator, entry: ConfigEntry, index: int) -> None:
         super().__init__(coordinator, entry, index)
-        self._attr_name = f"Next Anniversary {index + 1} Name"
+        self._attr_name = f"{index + 1} - " + _t(self._lang, "Tên", "Name")
         self._attr_unique_id = f"{entry.entry_id}_anniversary_{index}_name"
 
     @property
@@ -650,7 +718,7 @@ class GrampsWebNextAnniversaryYearsTogetherSensor(GrampsWebNextAnniversaryBase):
 
     def __init__(self, coordinator, entry: ConfigEntry, index: int) -> None:
         super().__init__(coordinator, entry, index)
-        self._attr_name = f"Next Anniversary {index + 1} Years Together"
+        self._attr_name = f"{index + 1} - " + _t(self._lang, "Số năm cưới", "Years Together")
         self._attr_unique_id = f"{entry.entry_id}_anniversary_{index}_years_together"
         self._attr_native_unit_of_measurement = "years"
 
@@ -676,7 +744,7 @@ class GrampsWebNextAnniversaryDateSensor(GrampsWebNextAnniversaryBase):
 
     def __init__(self, coordinator, entry: ConfigEntry, index: int) -> None:
         super().__init__(coordinator, entry, index)
-        self._attr_name = f"Next Anniversary {index + 1} Date"
+        self._attr_name = f"{index + 1} - " + _t(self._lang, "Ngày kết hôn", "Date")
         self._attr_unique_id = f"{entry.entry_id}_anniversary_{index}_date"
 
     @property
@@ -709,7 +777,7 @@ class GrampsWebNextAnniversaryUpcomingDateSensor(GrampsWebNextAnniversaryBase):
 
     def __init__(self, coordinator, entry: ConfigEntry, index: int) -> None:
         super().__init__(coordinator, entry, index)
-        self._attr_name = f"Next Anniversary {index + 1} Upcoming Date"
+        self._attr_name = f"{index + 1} - " + _t(self._lang, "Kỷ niệm tới", "Upcoming Date")
         self._attr_unique_id = f"{entry.entry_id}_anniversary_{index}_upcoming_date"
 
     @property
@@ -740,7 +808,7 @@ class GrampsWebNextAnniversaryDaysUntilSensor(GrampsWebNextAnniversaryBase):
 
     def __init__(self, coordinator, entry: ConfigEntry, index: int) -> None:
         super().__init__(coordinator, entry, index)
-        self._attr_name = f"Next Anniversary {index + 1} Days Until"
+        self._attr_name = f"{index + 1} - " + _t(self._lang, "Số ngày còn lại", "Days Until")
         self._attr_unique_id = f"{entry.entry_id}_anniversary_{index}_days_until"
         self._attr_native_unit_of_measurement = "days"
         self._attr_native_value = 999
@@ -772,7 +840,7 @@ class GrampsWebNextAnniversaryImagePerson1Sensor(GrampsWebNextAnniversaryBase):
 
     def __init__(self, coordinator, entry: ConfigEntry, index: int) -> None:
         super().__init__(coordinator, entry, index)
-        self._attr_name = f"Next Anniversary {index + 1} Image Person 1"
+        self._attr_name = f"{index + 1} - " + _t(self._lang, "Ảnh Vợ/Chồng 1", "Image Person 1")
         self._attr_unique_id = f"{entry.entry_id}_anniversary_{index}_image_person1"
 
     @property
@@ -808,7 +876,7 @@ class GrampsWebNextAnniversaryImagePerson2Sensor(GrampsWebNextAnniversaryBase):
 
     def __init__(self, coordinator, entry: ConfigEntry, index: int) -> None:
         super().__init__(coordinator, entry, index)
-        self._attr_name = f"Next Anniversary {index + 1} Image Person 2"
+        self._attr_name = f"{index + 1} - " + _t(self._lang, "Ảnh Vợ/Chồng 2", "Image Person 2")
         self._attr_unique_id = f"{entry.entry_id}_anniversary_{index}_image_person2"
 
     @property
@@ -844,7 +912,7 @@ class GrampsWebNextAnniversaryLinkSensor(GrampsWebNextAnniversaryBase):
 
     def __init__(self, coordinator, entry: ConfigEntry, index: int) -> None:
         super().__init__(coordinator, entry, index)
-        self._attr_name = f"Next Anniversary {index + 1} Link"
+        self._attr_name = f"{index + 1} - " + _t(self._lang, "Liên kết", "Link")
         self._attr_unique_id = f"{entry.entry_id}_anniversary_{index}_link"
 
     @property

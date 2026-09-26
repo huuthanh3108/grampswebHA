@@ -15,7 +15,16 @@ from homeassistant.helpers.device_registry import (
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.components import persistent_notification
 
-from .const import DOMAIN, CONF_URL, CONF_USERNAME, CONF_PASSWORD, CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL
+from .const import (
+    DOMAIN,
+    CONF_URL,
+    CONF_USERNAME,
+    CONF_PASSWORD,
+    CONF_SCAN_INTERVAL,
+    DEFAULT_SCAN_INTERVAL,
+    CONF_LANGUAGE,
+    DEFAULT_LANGUAGE,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -33,9 +42,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
         hass.data.setdefault(DOMAIN, {})
 
-        url = entry.data.get(CONF_URL)
-        username = entry.data.get(CONF_USERNAME)
-        password = entry.data.get(CONF_PASSWORD)
+        # Cấu hình hiệu lực = data (lúc thêm) ghi đè bởi options (chỉnh sau)
+        conf = {**entry.data, **(entry.options or {})}
+
+        url = conf.get(CONF_URL)
+        username = conf.get(CONF_USERNAME)
+        password = conf.get(CONF_PASSWORD)
 
         _LOGGER.debug("Gramps Web URL: %s", url)
         _LOGGER.debug("Username provided: %s", bool(username))
@@ -58,10 +70,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             username=username,
             password=password,
             hass_config_path=hass.config.config_dir,
+            language=conf.get(CONF_LANGUAGE, DEFAULT_LANGUAGE),
         )
 
         # Get scan interval from config (in hours), default to DEFAULT_SCAN_INTERVAL
-        scan_interval_hours = entry.data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
+        scan_interval_hours = conf.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
         
         coordinator = GrampsWebCoordinator(hass, api, entry, scan_interval_hours=scan_interval_hours)
 
@@ -77,12 +90,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
+        # Khi người dùng đổi Options (ngôn ngữ, số lượng sensor...) → nạp lại
+        entry.async_on_unload(entry.add_update_listener(_async_update_listener))
+
         _LOGGER.info("Gramps HA setup completed successfully")
         return True
 
     except Exception as err:
         _LOGGER.error("Failed to setup Gramps HA: %s", err, exc_info=True)
         return False
+
+
+async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Nạp lại integration khi Options thay đổi."""
+    await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -127,8 +148,10 @@ class GrampsWebCoordinator(DataUpdateCoordinator):
             # Check for notifications
             await self._check_notifications(data)
             
+            conf = {**self.entry.data, **(self.entry.options or {})}
+
             # Fetch deathdays if enabled
-            if self.entry.data.get("show_deathdays", False):
+            if conf.get("show_deathdays", False):
                 deathdays = await self.hass.async_add_executor_job(self.api.get_deathdays)
                 self.hass.data.setdefault(f"{DOMAIN}_deathdays", {})[self.entry.entry_id] = deathdays or []
                 _LOGGER.debug(
@@ -140,7 +163,7 @@ class GrampsWebCoordinator(DataUpdateCoordinator):
                 _LOGGER.debug("Deathdays disabled in config; skipping fetch")
             
             # Fetch anniversaries if enabled
-            if self.entry.data.get("show_anniversaries", False):
+            if conf.get("show_anniversaries", False):
                 anniversaries = await self.hass.async_add_executor_job(self.api.get_anniversaries)
                 self.hass.data.setdefault(f"{DOMAIN}_anniversaries", {})[self.entry.entry_id] = anniversaries or []
                 _LOGGER.debug(
@@ -165,15 +188,29 @@ class GrampsWebCoordinator(DataUpdateCoordinator):
             return
 
         today = date.today()
-        tomorrow = today.replace(day=today.day + 1) if today.day < 28 else date(today.year if today.month < 12 else today.year + 1, today.month if today.month < 12 else 1, 1)
+        tomorrow = today + timedelta(days=1)
         tomorrow_str = tomorrow.strftime("%Y-%m-%d")
+
+        conf = {**self.entry.data, **(self.entry.options or {})}
+        lang = conf.get("language", "vi")
 
         for person in current_birthdays:
             next_bday = person.get("next_birthday", "")
             if next_bday.startswith(tomorrow_str):
                 age = person.get("age", "?")
-                title = "🎉 Geburtstag morgen!"
-                message = f"{person.get('person_name')} hat morgen Geburtstag!\n\nZukünftiges Alter: {age + 1} Jahre"
+                name = person.get("person_name")
+                if lang == "vi":
+                    title = "🎉 Ngày sinh nhật vào ngày mai!"
+                    message = (
+                        f"{name} có sinh nhật vào ngày mai!\n\n"
+                        f"Tuổi sắp tới: {age + 1} tuổi"
+                    )
+                else:
+                    title = "🎉 Birthday tomorrow!"
+                    message = (
+                        f"{name} has a birthday tomorrow!\n\n"
+                        f"Upcoming age: {age + 1} years"
+                    )
                 persistent_notification.create(
                     self.hass,
                     message,
