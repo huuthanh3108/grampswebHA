@@ -680,7 +680,7 @@ class GrampsWebAPI:
             # Check if already downloaded
             if os.path.exists(filepath):
                 _LOGGER.debug("Image already cached: %s", filepath)
-                return f"/local/gramps/{filename}"
+                return f"/media/local/gramps/{filename}"
 
             # Download image
             _LOGGER.debug("Downloading image from: %s", image_url)
@@ -692,7 +692,7 @@ class GrampsWebAPI:
                 f.write(response.content)
 
             _LOGGER.info("Downloaded image to: %s", filepath)
-            return f"/local/gramps/{filename}"
+            return f"/media/local/gramps/{filename}"
 
         except Exception as err:
             _LOGGER.warning("Failed to download image: %s", err)
@@ -1283,6 +1283,31 @@ class GrampsWebAPI:
             raw_dateval = dateval
 
         return event, self._parse_dateval(raw_dateval)
+
+    def get_calendar_events(self, start_date, end_date, include_deathdays=True, include_anniversaries=True):
+        """Su kien lich (sinh nhat, ngay gio, ky niem) trong khoang ngay."""
+        def _d(raw):
+            try:
+                return date.fromisoformat(str(raw)[:10])
+            except Exception:
+                return None
+        events = []
+        for item in self.get_birthdays(200) or []:
+            d = _d(item.get("next_birthday"))
+            if d and start_date <= d <= end_date:
+                events.append({"date": d, "summary": "Sinh nhật: " + str(item.get("person_name", "")), "milestone": item.get("milestone")})
+        if include_deathdays:
+            for item in self.get_deathdays(200) or []:
+                d = _d(item.get("next_deathday"))
+                if d and start_date <= d <= end_date:
+                    events.append({"date": d, "summary": "Ngày giỗ: " + str(item.get("person_name", "")), "milestone": item.get("milestone")})
+        if include_anniversaries:
+            for item in self.get_anniversaries(200) or []:
+                d = _d(item.get("next_anniversary"))
+                if d and start_date <= d <= end_date:
+                    events.append({"date": d, "summary": "Kỷ niệm: " + str(item.get("person_name", "")), "milestone": item.get("milestone")})
+        events.sort(key=lambda e: e["date"])
+        return events
 
     def _calculate_next_deathday(self, person: dict) -> dict | None:
         """Tính ngày giỗ kế tiếp, ưu tiên Âm lịch.
